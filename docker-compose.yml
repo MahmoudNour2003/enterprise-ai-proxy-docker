@@ -1,0 +1,59 @@
+networks:
+  enterprise-net:
+    driver: bridge
+
+volumes:
+  n8n_data:
+    driver: local
+
+services:
+  enterprise-proxy:
+    build:
+      context: .
+      dockerfile: proxy/Dockerfile
+    container_name: enterprise-proxy
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      - ITI_API_KEY=${ITI_API_KEY}
+      - ITI_BASE_URL=${ITI_BASE_URL:-http://apiaccess.iti.net.eg/api/v1}
+      - PORT=${PORT:-8000}
+      - MAX_RETRIES=${MAX_RETRIES:-1}
+      - ALLOWED_MODELS=${ALLOWED_MODELS}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - enterprise-net
+
+  n8n:
+    build:
+      context: .
+      dockerfile: n8n/Dockerfile
+    container_name: n8n
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    env_file:
+      - .env
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=${N8N_PORT:-5678}
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678}
+      - N8N_WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-supersecretn8nkey12345}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflow:/workflow:ro
+    restart: unless-stopped
+    depends_on:
+      enterprise-proxy:
+        condition: service_healthy
+    networks:
+      - enterprise-net
